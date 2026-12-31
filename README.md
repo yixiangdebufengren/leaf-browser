@@ -7,7 +7,7 @@
 ## 下载安装
 
 - 最新版本请前往：[Releases](https://github.com/yixiangdebufengren/leaf-browser/releases/latest)
-- 当前版本：**0.99.172（versionCode 271）**，安装包 `Leaf-0.99.172.apk`
+- 当前版本：**0.99.180（versionCode 279）**，安装包 `Leaf-0.99.180.apk`
 - 系统要求：Android 11 及以上（minSdk 30）
 - 签名：0.63 起采用正式证书，附带签名轮换证明。
 
