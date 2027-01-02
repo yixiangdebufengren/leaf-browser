@@ -6,7 +6,7 @@
 
 前往 [GitHub Releases](https://github.com/yixiangdebufengren/leaf-browser/releases/latest)，在 **Assets** 中下载 APK。轻页的源代码不公开，本仓库提供安装包和版本说明。
 
-- 当前版本：**1.0.2（versionCode 297）**，安装包 `Leaf-1.0.2.apk`
+- 当前版本：**1.0.3（versionCode 298）**，安装包 `Leaf-1.0.3.apk`
 - 系统要求：Android 11 及以上（minSdk 30）
 - 设备架构：ARM64（`arm64-v8a`）
 
