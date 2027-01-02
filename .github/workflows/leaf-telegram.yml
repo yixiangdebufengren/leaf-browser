@@ -7,7 +7,7 @@ permissions: {}
 jobs:
   announce:
     if: >-
-      github.repository == 'yixiangdebufengren/leaf-browser' &&
+      github.repository == 'IsYiXiangRen/leaf-browser' &&
       !github.event.release.draft && !github.event.release.prerelease
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -37,7 +37,7 @@ jobs:
           import re
           import time
 
-          REPO = 'yixiangdebufengren/leaf-browser'
+          REPO = 'IsYiXiangRen/leaf-browser'
           BASE = f'https://github.com/{REPO}/releases'
 
           def send(token, payload):
