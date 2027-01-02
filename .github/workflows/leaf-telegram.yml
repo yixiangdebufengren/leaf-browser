@@ -10,11 +10,24 @@ jobs:
       github.repository == 'yixiangdebufengren/leaf-browser' &&
       !github.event.release.draft && !github.event.release.prerelease
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     steps:
+      - name: Install pinned upload client
+        shell: bash
+        continue-on-error: true
+        run: |
+          cat > "$RUNNER_TEMP/leaf-requirements.txt" <<'REQ'
+          Telethon==1.46.0 --hash=sha256:c56e55e4a1f95fde556fe13459a542fc758e8ba501c0bf76f2fc5d8409fa81cb --hash=sha256:8357f5719376a9c1ddf0999136a44594a5b21b453647f1e146c169483b6a67df
+          pyaes==1.6.1 --hash=sha256:02c1b1405c38d3c370b085fb952dd8bea3fadcee6411ad99f312cc129c536d8f
+          rsa==4.9.1 --hash=sha256:68635866661c6836b8d39430f97a996acbd61bfa49406748ea243539fe239762 --hash=sha256:e7bdbfdb5497da4c07dfd35530e1a902659db6ff241e39d9953cad06ebd0ae75
+          pyasn1==0.6.5 --hash=sha256:4017b0fce125096b8573b39c989fdb1a4b19cf761e683398184550fea0e66587 --hash=sha256:6b11616a6bcf3a40e635f082bb232fa57b5e0dd7f517bd7ddd69ec3794508a47
+          REQ
+          python -m pip install --disable-pip-version-check --no-cache-dir --target "$RUNNER_TEMP/leaf-deps" --require-hashes -r "$RUNNER_TEMP/leaf-requirements.txt"
       - name: Notify Telegram
         shell: python
         env:
+          TG_API_ID: ${{ secrets.TG_API_ID }}
+          TG_API_HASH: ${{ secrets.TG_API_HASH }}
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
         run: |
@@ -40,6 +53,52 @@ jobs:
               finally:
                   conn.close()
 
+          import asyncio, hashlib, logging, sys, tempfile, urllib.request, urllib.parse
+          from pathlib import Path
+
+          class GithubOnly(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, url):
+                  target = urllib.parse.urlsplit(url)
+                  if target.scheme != 'https' or target.netloc not in ('release-assets.githubusercontent.com', 'objects.githubusercontent.com'):
+                      raise ValueError
+                  return super().redirect_request(req, fp, code, msg, headers, url)
+
+          def fetch(asset, dest, notes):
+              size = asset['size']
+              checksum = asset.get('digest') or ''
+              if not 0 < size <= 512*1024*1024 or not re.fullmatch('sha256:[a-f0-9]{64}', checksum):
+                  raise ValueError
+              expected = checksum[7:]
+              if 'APK SHA-256：`'+expected+'`' not in notes:
+                  raise ValueError
+              sha = hashlib.sha256()
+              with urllib.request.build_opener(GithubOnly()).open(asset['browser_download_url'], timeout=60) as src, dest.open('xb') as out:
+                  while chunk := src.read(1024*1024):
+                      if out.tell()+len(chunk)>size:
+                          raise ValueError
+                      sha.update(chunk)
+                      out.write(chunk)
+                  if out.tell()!=size or sha.hexdigest()!=expected:
+                      raise ValueError
+
+          async def upload(dest, token, chat, caption, apk, page):
+              from telethon import TelegramClient, Button
+              client = TelegramClient(None, int(os.environ['TG_API_ID']), os.environ['TG_API_HASH'], connection_retries=2)
+              try:
+                  await client.start(bot_token=token)
+                  me = await client.get_me()
+                  if not me.bot or (me.username or '').lower() != 'iscrazybot' or int(chat)>=0:
+                      raise ValueError
+                  msg = await client.send_file(int(chat), str(dest), force_document=True, caption=caption, parse_mode=None,
+                                               buttons=[[Button.url('备用下载', apk), Button.url('GitHub Release', page)]])
+                  if not msg or not msg.id:
+                      raise ValueError
+              finally:
+                  try:
+                      await client.disconnect()
+                  except Exception:
+                      pass
+
           def notify():
               with open(os.environ['GITHUB_EVENT_PATH'], encoding='utf-8') as source:
                   event = json.load(source)
@@ -63,6 +122,27 @@ jobs:
               if not token or not chat:
                   raise ValueError
               text = f'轻页浏览器 {tag} 已发布\n\n更新日志\n' + (release['body'] or '暂无更新说明')
+              if os.environ.get('TG_API_ID') and os.environ.get('TG_API_HASH'):
+                  logging.disable(logging.CRITICAL)
+                  sys.path.insert(0, os.path.join(os.environ['RUNNER_TEMP'], 'leaf-deps'))
+                  asset = next(a for a in release['assets'] if a['name']==name and a['browser_download_url']==apk)
+                  notes = re.sub(r'^轻页浏览器 [^\n]+\nAndroid minSdk: \d+\n\n', '', release['body'] or '')
+                  notes = re.sub(r'\n\nAPK SHA-256：`[a-f0-9]{64}`$', '', notes)
+                  full = f'轻页浏览器 {tag} 已发布\n\n更新日志\n' + notes
+                  cut = len(full.encode('utf-16-le')[:2000].decode('utf-16-le','ignore'))
+                  try:
+                      with tempfile.TemporaryDirectory() as tmp:
+                          dest = Path(tmp)/name
+                          fetch(asset, dest, release['body'])
+                          asyncio.run(asyncio.wait_for(upload(dest,token,chat,full[:cut],apk,page), timeout=1200))
+                  except Exception:
+                      print('::warning::Direct upload unavailable; using release links')
+                  else:
+                      print('APK sent')
+                      text = full[cut:]
+                      if not text:
+                          return
+                      time.sleep(3.2)
               # Each Unicode code point takes at most two UTF-16 units.
               for start in range(0, len(text), 2048):
                   if start:
